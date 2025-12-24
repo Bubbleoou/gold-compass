@@ -173,6 +173,19 @@ def get_real_data():
             result["CNY_Gold"] = (usd_gold * usdcny) / 31.1035
         else:
             result["CNY_Gold"] = 0
+            
+        # 计算人民币金价昨日对比
+        try:
+            if len(result["Gold"]["history"]) > 1 and len(result["USDCNY"]["history"]) > 1:
+                usd_gold_yesterday = result["Gold"]["history"].iloc[-2]
+                usdcny_yesterday = result["USDCNY"]["history"].iloc[-2]
+                cny_gold_yesterday = (usd_gold_yesterday * usdcny_yesterday) / 31.1035
+                result["CNY_Gold_Change"] = (result["CNY_Gold"] - cny_gold_yesterday) / cny_gold_yesterday
+            else:
+                result["CNY_Gold_Change"] = 0
+        except Exception as e:
+            st.warning(f"计算人民币金价变化失败: {e}")
+            result["CNY_Gold_Change"] = 0
     except Exception as e:
         st.error(f"获取真实数据失败: {e}")
         import traceback
@@ -361,32 +374,43 @@ def synthesize_strategy(macro_verdict, macro_score, pred_data, real_price):
     
     # === 核心融合逻辑 ===
     
-    # 场景 A: 宏观叫买 (基本面好)
+       # 场景 A: 宏观叫买 (大环境很好)
     if "买入" in macro_verdict:
         if is_oversold or near_support:
-            return "🚀 强力买入信号", "buy", "宏观利好叠加技术面超卖/支撑，这是绝佳的'黄金坑'，建议加大定投！"
+            # 原：强力买入 -> 黄金坑
+            return "🚀 机会难得，赶紧上车", "buy", "大环境很好，而且现在价格被打折了！这是捡便宜的好机会，建议多买点！"
         elif is_overbought or near_resistance:
-            return "⏳ 回调再买", "hold", "长期看涨，但短线价格触顶。建议在支撑位挂单，不要追高。"
+            # 原：回调再买 -> 不要追高
+            return "⏳ 好东西但有点贵", "hold", "长期看好，但这几天涨太猛了。先别急着追，等价格跌一跌再买。"
         else:
-            return "✅ 分批买入", "buy", "趋势向好，价格适中。维持正常定投节奏即可。"
+            # 原：分批买入 -> 正常定投
+            return "✅ 价格公道，按计划买", "buy", "趋势不错，价格也适中。不用想太多，按你平时的节奏买就行。"
 
-    # 场景 B: 宏观叫停 (基本面差)
+    # 场景 B: 宏观叫停 (大环境不好)
     elif "暂缓" in macro_verdict:
         if is_overbought:
-            return "🛑 坚决停止操作", "buy", "基本面恶化且价格虚高，千万别接飞刀！(红色预警)" # 借用红色背景表示危险
+            # 原：坚决停止操作 -> 红色预警
+            # 注意：原代码这里 action 是 "buy"，逻辑上应该是 "wait" 或 "stop"，我帮你修正为 "wait" 以防误导
+            return "🛑 千万别买，容易被套", "wait", "大环境很差，价格还虚高。这时候买就是给别人送钱，拿住现金最安全！" 
         elif is_oversold:
-            return "👀 仅做超短线", "hold", "虽然宏观差，但技术面严重超卖，有反弹需求。小白观望，高手可博。"
+            # 原：仅做超短线 -> 小白观望
+            return "👀 看着便宜，但这有坑", "hold", "虽然跌了很多，但大环境不好，容易继续跌。新手别贪便宜，看看就好。"
         else:
-            return "⏸️ 保持观望", "wait", "美元强势压制，耐心等待基本面反转信号。"
+            # 原：保持观望
+            return "⏸️ 先别动，休息一下", "wait", "现在形势不好，也没什么机会。耐心等等，等风头过了再说。"
 
-    # 场景 C: 宏观中性 (持有)
+    # 场景 C: 宏观中性 (不好不坏)
     else:
         if is_oversold or near_support:
-            return "💰 逢低吸纳", "hold", "趋势不明朗，但价格已跌至支撑位，适合小额补仓拉低成本。"
+            # 原：逢低吸纳 -> 拉低成本
+            return "💰 打折了，买一点点", "hold", "虽然行情一般，但价格挺便宜。可以少买一点，把你的持仓成本降下来。"
         elif is_overbought or near_resistance:
-            return "📉 高抛低吸", "wait", "震荡行情中价格触顶，建议获利了结部分仓位。"
+            # 原：高抛低吸 -> 落袋为安
+            return "📉 赚了就跑", "wait", "最近涨不动了，建议把赚到钱的那部分先卖掉，落袋为安。"
         else:
-            return "☕ 躺平不动", "hold", "多空平衡，多看少动。"
+            # 原：躺平不动
+            return "☕ 没啥事，睡觉吧", "hold", "不上不下的，没必要折腾。该吃吃该喝喝，过几天再来看。"
+
 
 # ==========================================
 # 6. 页面主渲染逻辑
@@ -421,11 +445,24 @@ except Exception as e:
 st.title("🧭 黄金罗盘 (终极版)")
 st.caption(f"数据源: Yahoo Finance | 更新时间: {datetime.now().strftime('%H:%M')}")
 
+# 生成金价变化标注
+change = real_data.get('CNY_Gold_Change', 0)
+if change > 0:
+    arrow = "▲"
+    color = "red"
+elif change < 0:
+    arrow = "▼"
+    color = "green"
+else:
+    arrow = "—"
+    color = "gray"
+change_text = f"{arrow} {abs(change)*100:.2f}%"
+
 st.markdown(f"""
 <div class="verdict-box {final_color}">
     <h4>🤖 AI 综合决策建议</h4>
     <h2>{final_verdict}</h2>
-    <h1 style="font-size: 50px;">¥ {real_data['CNY_Gold']:.2f} <span style="font-size:20px">/克</span></h1>
+    <h1 style="font-size: 50px;">¥ {real_data['CNY_Gold']:.2f} <span style="font-size:20px">/克</span> <span style="color:{color}; font-size:20px;">{change_text}</span></h1>
     <p>国际金价: ${real_data['Gold']['current']:.2f} | 宏观评分: {score} | 量化RSI: {pred_tomorrow['rsi'] if pred_tomorrow else 0:.1f}</p>
     <hr style="border-color: rgba(255,255,255,0.3);">
     <p style="font-size: 18px;">💡 {final_desc}</p>
