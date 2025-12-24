@@ -452,7 +452,7 @@ if change > 0:
     color = "red"
 elif change < 0:
     arrow = "▼"
-    color = "green"
+    color = "blue"
 else:
     arrow = "—"
     color = "gray"
