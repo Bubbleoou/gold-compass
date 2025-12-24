@@ -88,8 +88,8 @@ def get_real_data():
     
     result = {}
     try:
-        # 获取数据 (增加 auto_adjust 以提高稳定性)
-        raw_data = yf.download(list(tickers.values()), period="1y", progress=False, auto_adjust=True)
+        # 获取数据 (增加到2年以确保有足够的历史数据)
+        raw_data = yf.download(list(tickers.values()), period="2y", progress=False, auto_adjust=True)
         
         # 添加调试信息
         if raw_data.empty:
@@ -174,13 +174,35 @@ def get_real_data():
         else:
             result["CNY_Gold"] = 0
             
-        # 计算人民币金价昨日对比
+        # 计算人民币金价昨日收盘价对比
         try:
-            if len(result["Gold"]["history"]) > 1 and len(result["USDCNY"]["history"]) > 1:
-                usd_gold_yesterday = result["Gold"]["history"].iloc[-2]
-                usdcny_yesterday = result["USDCNY"]["history"].iloc[-2]
-                cny_gold_yesterday = (usd_gold_yesterday * usdcny_yesterday) / 31.1035
-                result["CNY_Gold_Change"] = (result["CNY_Gold"] - cny_gold_yesterday) / cny_gold_yesterday
+            gold_history = result["Gold"]["history"]
+            usdcny_history = result["USDCNY"]["history"]
+            
+            if len(gold_history) >= 2 and len(usdcny_history) >= 2:
+                # 获取最近的收盘价数据（排除NaN值）
+                gold_close_prices = gold_history.dropna()
+                usdcny_close_prices = usdcny_history.dropna()
+                
+                if len(gold_close_prices) >= 2 and len(usdcny_close_prices) >= 2:
+                    # 使用最近两个交易日的收盘价
+                    latest_gold_close = gold_close_prices.iloc[-1]
+                    previous_gold_close = gold_close_prices.iloc[-2]
+                    latest_usdcny_close = usdcny_close_prices.iloc[-1]
+                    previous_usdcny_close = usdcny_close_prices.iloc[-2]
+                    
+                    # 计算昨日收盘人民币金价
+                    cny_gold_previous_close = (previous_gold_close * previous_usdcny_close) / 31.1035
+                    # 计算今日收盘人民币金价
+                    cny_gold_latest_close = (latest_gold_close * latest_usdcny_close) / 31.1035
+                    
+                    # 计算变化百分比
+                    result["CNY_Gold_Change"] = (cny_gold_latest_close - cny_gold_previous_close) / cny_gold_previous_close
+                    
+                    # 同时更新显示的金价为最新收盘价
+                    result["CNY_Gold"] = cny_gold_latest_close
+                else:
+                    result["CNY_Gold_Change"] = 0
             else:
                 result["CNY_Gold_Change"] = 0
         except Exception as e:
